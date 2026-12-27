@@ -220,10 +220,49 @@ ltm.lerp_(fast, torch.tensor([0.01, 0.05, 0.1, 0.2]))   # multi-timescale LTM ac
 pop.view(0).ema_('ltm', fast.flat_params[0], decay = 0.95)  # or colocated LTM runnable via params=
 ```
 
+### 8. Environment rollouts, experience collection & fitness (`env-ssl-wrapper`)
+
+```python
+import torch
+from torch import nn
+from torch_population import EnvPool, Population
+
+net = nn.Sequential(nn.Linear(4, 32), nn.ReLU(), nn.Linear(32, 2))
+pop = Population(net, pop_size = 8)
+
+# one-liner: throw a population at any gym id, single env, vec env, factory, or list
+
+res = pop.rollout('CartPole-v1', num_envs = 8, episodes = 2, seed = 0)
+res.fitness                                             # (8,) mean episode return
+res.obs, res.actions, res.rewards, res.next_obs         # packed transitions with true terminal next_obs
+res.terminated, res.truncated, res.member_ids           # exact TD-bootstrapping flags & member tags
+
+elites = res.select(res.fitness.topk(2).indices)        # filter experience to top-k members
+for batch in elites.dataloader(batch_size = 64): ...    # or res.padded(), res.episodes(), res.to_buffer(buf)
+
+# persistent EnvPool: grouped (K, B) vmap, work-stealing, CRN eval & fixed-step RL grids
+
+with EnvPool('CartPole-v1', num_envs = 16, vec = 'sync', seed = 0) as pool:
+    fit  = pop.rollout(pool, episodes = 2, seed = 42, deterministic = True, store = False).fitness
+    grid = pop.rollout(pool, steps = 64).grid()         # (8, 2, 64, ...) zero-copy grid; carries env & RNN state
+
+# ES flat-parameter perturbations on a single noop model
+
+single    = Population(net)
+es_params = single.flat_params.detach() + 0.05 * torch.randn(16, single.flat_params.numel())
+es_fit    = single.rollout('CartPole-v1', num_envs = 8, vec = 'sync', params = es_params, episodes = 2, seed = 0, store = False).fitness
+
+# multi-task named suite (evaluates every member across all envs -> res.env_fitness)
+
+with EnvPool({'cart_a': 'CartPole-v1', 'cart_b': 'CartPole-v1'}, num_envs = 8, vec = 'sync', seed = 0) as suite:
+    s_res = pop.rollout(suite, episodes = 2, seed = 7, store = False)
+```
+
 ### Examples & Research Use-Case Suite
 
 ```bash
 $ python train_pop_mnist.py
+$ python train_pop_lunar.py                             # PPO + PBT population on LunarLander-v3 (~286 unseen CRN return)
 $ pytest                                                # core tests + tests/use_cases/ research cookbook
 ```
 

@@ -161,6 +161,10 @@ class PopulationView(Module):
     def forward(self, *args, per_individual: bool | None = None, **kwargs):
         return self.call(None, *args, per_individual = per_individual, **kwargs)
 
+    def rollout(self, env, **kwargs):
+        from torch_population.rollout import rollout
+        return rollout(self._pop, env, members = self._index if self._pop.is_population else None, **kwargs)
+
     def extra_repr(self) -> str:
         return f'index={self._index}' if self.is_single else f'indices={self._index}'
 
@@ -740,6 +744,10 @@ class Population(Module):
         **kwargs,
     ):
         return self.call(None, *args, params = params, members = members, per_individual = per_individual, **kwargs)
+
+    def rollout(self, env, **kwargs):
+        from torch_population.rollout import rollout
+        return rollout(self, env, **kwargs)
 
     def extra_repr(self) -> str:
         return 'noop' if not self.is_population else f'pop_size={self.pop_size}, randomness={self.randomness!r}'
